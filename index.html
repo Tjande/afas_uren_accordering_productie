@@ -77,6 +77,20 @@
     }
 
     /* Toolbar: entries + search */
+    .totals-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 24px;
+      align-items: baseline;
+      margin: 10px 0 0;
+      padding: 0 4px;
+      font-size: 14px;
+      color: #334155;
+    }
+    .totals-bar strong { color: #0f172a; font-variant-numeric: tabular-nums; }
+    .totals-bar .totals-note { color: #64748b; font-size: 12px; }
+    td.col-hours, th.col-hours { text-align: right; font-variant-numeric: tabular-nums; }
+
     .toolbar {
       display: flex;
       justify-content: space-between;
@@ -383,6 +397,9 @@
   </div>
 
 
+  <!-- Totaaltelling -->
+  <div class="totals-bar" id="totalsBar" style="display:none;"></div>
+
   <!-- Search -->
   <div class="toolbar">
     <div class="toolbar-left"></div>
@@ -401,7 +418,7 @@
           <th class="sortable" data-col="date" onclick="onSortClick('date')">Datum<span class="sort-arrows" data-col="date"><span data-dir="asc">&#9650;</span><span data-dir="desc">&#9660;</span></span></th>
           <th class="sortable" data-col="employeeName" onclick="onSortClick('employeeName')">Medewerker<span class="sort-arrows" data-col="employeeName"><span data-dir="asc">&#9650;</span><span data-dir="desc">&#9660;</span></span></th>
           <th class="sortable" data-col="project" onclick="onSortClick('project')">Project<span class="sort-arrows" data-col="project"><span data-dir="asc">&#9650;</span><span data-dir="desc">&#9660;</span></span></th>
-          <th class="sortable" data-col="hours" onclick="onSortClick('hours')">Aantal<span class="sort-arrows" data-col="hours"><span data-dir="asc">&#9650;</span><span data-dir="desc">&#9660;</span></span></th>
+          <th class="sortable col-hours" data-col="hours" onclick="onSortClick('hours')">Aantal<span class="sort-arrows" data-col="hours"><span data-dir="asc">&#9650;</span><span data-dir="desc">&#9660;</span></span></th>
         </tr>
       </thead>
       <tbody id="tableBody">
@@ -580,6 +597,46 @@
     }
   }
 
+  const DAGEN = ['zondag', 'maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'zaterdag'];
+  const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+
+  // Lange datum: "maandag 02-09-2026". Rekent met UTC-delen, zodat de weekdag nooit
+  // door een tijdzone naar een andere dag verschuift.
+  function formatDateLong(row) {
+    let y, m, d;
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(row.dateRaw || '');
+    const dmy = /^(\d{2})-(\d{2})-(\d{4})$/.exec(row.date || '');
+    if (iso) { y = +iso[1]; m = +iso[2]; d = +iso[3]; }
+    else if (dmy) { d = +dmy[1]; m = +dmy[2]; y = +dmy[3]; }
+    else return row.date || '';
+    const dag = DAGEN[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    return `${dag} ${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y}`;
+  }
+
+  // Uren altijd met twee decimalen en een komma, bijvoorbeeld 6,00 of 7,50.
+  function formatHours(value) {
+    const n = parseHoursValue(value);
+    return (Math.round(n * 100) / 100).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function sumHours(rows) {
+    return rows.reduce((t, r) => t + Math.round(parseHoursValue(r.hours) * 100), 0) / 100;
+  }
+
+  function renderTotals(filtered) {
+    const bar = document.getElementById("totalsBar");
+    if (!allRows.length) { bar.style.display = 'none'; return; }
+    const monthRows = allRows.filter(rowMatchesSelectedMonth);
+    const [yy, mm] = (selectedMonth || '').split('-');
+    const monthLabel = (yy && mm) ? `${MAANDEN[+mm - 1]} ${yy}` : 'alle maanden';
+    let html = `<span>Totaal ${monthLabel} (openstaand): <strong>${formatHours(sumHours(monthRows))} uur</strong></span>`;
+    if (filtered.length !== monthRows.length) {
+      html += `<span>Huidige selectie: <strong>${formatHours(sumHours(filtered))} uur</strong></span>`;
+    }
+    bar.innerHTML = html;
+    bar.style.display = '';
+  }
+
   function parseDateValue(value) {
     if (!value) return 0;
     // probeer DD-MM-YYYY
@@ -678,7 +735,7 @@
 
     if (term) {
       rows = rows.filter(row => {
-        const haystack = [row.date, row.employeeName, row.project, row.hours]
+        const haystack = [row.date, formatDateLong(row), row.employeeName, row.project, row.hours, formatHours(row.hours)]
           .join(' ').toLowerCase();
         return haystack.includes(term);
       });
@@ -713,6 +770,7 @@
     const pageRows = filtered.slice(start, start + pageSize);
 
     renderTableBody(pageRows);
+    renderTotals(filtered);
     renderEntriesInfo(totalEntries, start, pageRows.length);
     renderPagination(totalPages);
     renderSortIndicators();
@@ -746,10 +804,10 @@
           </div>
           ${reasonBox}
         </td>
-        <td>${row.date}</td>
+        <td>${formatDateLong(row)}</td>
         <td>${row.employeeName}</td>
         <td>${row.project}</td>
-        <td>${row.hours}</td>
+        <td class="col-hours">${formatHours(row.hours)}</td>
       </tr>
     `;
     }).join('');
