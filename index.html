@@ -948,6 +948,29 @@
     updateVerzendButton();
   }
 
+  // Haalt verwerkte regels uit de lijst zonder de pagina te herladen (de AFAS-sessiecode
+  // is eenmalig). Filterkeuzes (project, week) blijven behouden waar mogelijk.
+  function verwijderVerwerkteRegels(processed) {
+    const ids = new Set(processed.map(p => String(p && p.ruleId !== undefined ? p.ruleId : p)));
+    allRows = allRows.filter(r => !ids.has(String(r.ruleId)));
+    ids.forEach(id => { delete rowActions[id]; });
+
+    const keepProject = selectedProject;
+    const keepWeek = selectedWeek;
+    populateProjectFilter();
+    if (keepProject && Array.from(document.getElementById("projectFilter").options).some(o => o.value === keepProject)) {
+      selectedProject = keepProject;
+      document.getElementById("projectFilter").value = keepProject;
+    }
+    populateWeekFilter();
+    if (keepWeek && Array.from(document.getElementById("weekFilter").options).some(o => o.value === keepWeek)) {
+      selectedWeek = keepWeek;
+      document.getElementById("weekFilter").value = keepWeek;
+    }
+    currentPage = 1;
+    renderAll();
+  }
+
   async function verzendGeaccordeerd() {
     const chosen = allRows.filter(r => rowActions[r.ruleId] && rowActions[r.ruleId].action);
     if (chosen.length === 0) return;
@@ -974,6 +997,7 @@
     const btn = document.getElementById("verzendBtn");
     btn.disabled = true;
     btn.innerText = "Bezig met verzenden...";
+    let verwerktLokaal = false;
 
     const items = chosen.map(row => {
       const state = rowActions[row.ruleId];
@@ -1002,6 +1026,13 @@
       });
       const data = await res.json().catch(() => null);
 
+      // Nieuwe n8n-workflow geeft per regel terug wat er is verwerkt. Alleen die regels
+      // halen we uit de lijst; mislukte regels blijven staan met hun keuze.
+      if (data && Array.isArray(data.processed)) {
+        verwijderVerwerkteRegels(data.processed);
+        verwerktLokaal = true;
+      }
+
       if (data && typeof data.message === 'string') {
         showToast(data.message, (data.success === false || data.failed > 0) ? 'error' : 'success');
       } else if (res.ok) {
@@ -1020,8 +1051,10 @@
     // eenmalige AFAS-code van deze paginasessie is dan al verbruikt, dus een
     // nieuwe aanroep zou altijd mislukken. Ververs de pagina handmatig (in
     // OutSite, zodat er een verse code komt) om de actuele status te zien.
-    rowActions = {};
-    renderAll();
+    if (!verwerktLokaal) {
+      rowActions = {};
+      renderAll();
+    }
     btn.innerText = "Verzenden";
     updateVerzendButton();
   }
